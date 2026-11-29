@@ -1,6 +1,7 @@
 package ru.gorotaro.app
 
 import android.os.Bundle
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -13,6 +14,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -51,7 +56,24 @@ class MainActivity : ComponentActivity() {
 }
 
 private val light = lightColorScheme(primary = Color(0xFF52365F), background = Color(0xFFF7F2EB), surface = Color.White, onSurface = Color(0xFF271E31), onBackground = Color(0xFF271E31), secondary = Color(0xFF685A70), surfaceVariant = Color(0xFFF0E8F2), onSurfaceVariant = Color(0xFF685A70))
-private val dark = darkColorScheme(primary = Color(0xFFD8B4EC), onPrimary = Color(0xFF271E31), background = Color(0xFF17131D), surface = Color(0xFF251E2E), onSurface = Color(0xFFF6F0E9), onBackground = Color(0xFFF6F0E9), secondary = Color(0xFFC9BDCF), onSurfaceVariant = Color(0xFFC9BDCF))
+private val dark = darkColorScheme(
+    primary = Color(0xFFE1BC7E),
+    onPrimary = Color(0xFF251C2B),
+    primaryContainer = Color(0xFF59442C),
+    onPrimaryContainer = Color(0xFFFFE3B3),
+    secondary = Color(0xFFD4C0AF),
+    secondaryContainer = Color(0xFF4C3A4F),
+    onSecondaryContainer = Color(0xFFF6E9D1),
+    background = Color(0xFF211A2D),
+    onBackground = Color(0xFFF6E9D1),
+    surface = Color(0xFF30253A),
+    onSurface = Color(0xFFF6E9D1),
+    surfaceVariant = Color(0xFF45364C),
+    onSurfaceVariant = Color(0xFFDBCCDA),
+    surfaceTint = Color(0xFFE1BC7E),
+    outline = Color(0xFFA79280),
+    outlineVariant = Color(0xFF6E5C52)
+)
 private val dateFormat = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.forLanguageTag("ru"))
 private fun date(r: Reading): String {
     if (r.spreadId == "week3" && r.periodKey != null) { val d = LocalDate.parse(r.periodKey); return "${d.format(dateFormat)} — ${d.plusDays(6).format(dateFormat)}" }
@@ -134,10 +156,11 @@ private fun date(r: Reading): String {
     val isDark = settings.theme == "dark" || (settings.theme == "system" && isSystemInDarkTheme())
     SideEffect {
         (context as? ComponentActivity)?.let { activity ->
-            val backgroundColor = if (isDark) 0xFF17131D.toInt() else 0xFFF7F2EB.toInt()
+            val backgroundColor = if (isDark) 0xFF211A2D.toInt() else 0xFFF7F2EB.toInt()
             activity.window.setBackgroundDrawable(backgroundColor.toDrawable())
             val bars = if (isDark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
             activity.enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+            if (Build.VERSION.SDK_INT >= 29) activity.window.isNavigationBarContrastEnforced = false
         }
     }
     MaterialTheme(colorScheme = if (isDark) dark else light, typography = Typography(bodyLarge = androidx.compose.ui.text.TextStyle(fontSize = 16.sp, lineHeight = 24.sp), titleLarge = androidx.compose.ui.text.TextStyle(fontSize = 26.sp), titleMedium = androidx.compose.ui.text.TextStyle(fontSize = 20.sp), bodySmall = androidx.compose.ui.text.TextStyle(fontSize = 14.sp))) {
@@ -154,7 +177,9 @@ private fun date(r: Reading): String {
                             tabs.forEach { (id, label) -> TextButton(onClick = { vm.navigate(id) }, contentPadding = PaddingValues(vertical = 8.dp), modifier = Modifier.weight(1f).heightIn(min = 52.dp).semantics { selected = route == id }) { Text(label, style = MaterialTheme.typography.bodySmall, color = if (route == id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary) } }
                         }
                     }
-                } else NavigationBar { tabs.forEach { (id, label) -> NavigationBarItem(selected = route == id, onClick = { vm.navigate(id) }, icon = { Text(when(id) { "home" -> "◇"; "history" -> "◷"; else -> "▤" }, modifier = Modifier.clearAndSetSemantics { }) }, label = { Text(label) }) } }
+                } else NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    tabs.forEach { (id, label) -> NavigationBarItem(selected = route == id, onClick = { vm.navigate(id) }, icon = { Text(when(id) { "home" -> "◇"; "history" -> "◷"; else -> "▤" }, modifier = Modifier.clearAndSetSemantics { }) }, label = { Text(label) }) }
+                }
             },
             snackbarHost = { SnackbarHost(snack) }
         ) { padding ->
@@ -213,9 +238,20 @@ private fun date(r: Reading): String {
     }
 }
 
-@Composable internal fun Heading(text: String) { Text(text, style = MaterialTheme.typography.titleMedium) }
+@Composable internal fun Heading(text: String) {
+    Text(text, style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Serif)
+}
 @Composable internal fun PrimaryButton(text: String, enabled: Boolean = true, action: () -> Unit) { Button(onClick = action, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(16.dp)) { Text(text) } }
-@Composable internal fun Panel(content: @Composable ColumnScope.() -> Unit) { Card(shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), modifier = Modifier.fillMaxWidth()) { Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content) } }
+@Composable internal fun Panel(content: @Composable ColumnScope.() -> Unit) {
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+    }
+}
 internal val contentPadding = PaddingValues(20.dp)
 
 @Composable private fun Home(vm: MainViewModel, busy: Boolean) {
@@ -224,7 +260,21 @@ internal val contentPadding = PaddingValues(20.dp)
     val latest by vm.latest.collectAsStateWithLifecycle()
     var practice by rememberSaveable { mutableStateOf(false) }
     LazyColumn(modifier = Modifier.testTag("home-list"), contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        item { Text("Время прислушаться к себе", style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Serif) }
+        item {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                AsyncImage(
+                    model = "file:///android_asset/thumbs/major_17.webp",
+                    contentDescription = null,
+                    modifier = Modifier.height(112.dp),
+                    contentScale = ContentScale.Fit
+                )
+                Text("Время прислушаться к себе", style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Serif)
+            }
+        }
         item { Panel {
             Heading("Разобрать ситуацию")
             Text("Три карты: что происходит, что осложняет ситуацию и на что можно опереться.")
@@ -315,7 +365,7 @@ internal val contentPadding = PaddingValues(20.dp)
             val alpha by animateFloatAsState(if (open) 1f else 0.86f, tween(if (settings.reduceMotion) 0 else 250), label = "reveal")
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Heading(spread.labels[index])
-                Box(Modifier.widthIn(max = if (r.cards.size == 1) 260.dp else 210.dp).fillMaxWidth().aspectRatio(card.aspectRatio).graphicsLayer { this.alpha = alpha }
+                Box(Modifier.widthIn(max = if (r.cards.size == 1 || open) 260.dp else 210.dp).fillMaxWidth().aspectRatio(card.aspectRatio).graphicsLayer { this.alpha = alpha }
                     .clickable(enabled = open || canOpen) { if (open) onCard(card.cardId) else { vm.reveal(index); if (settings.haptics) haptic.performHapticFeedback(HapticFeedbackType.LongPress) } }
                     .clearAndSetSemantics {
                         contentDescription = if (open) "${spread.labels[index]}, ${card.nameRu}, ${r.orientationAt(index).label}" else "Позиция ${spread.labels[index]}, карта закрыта"
@@ -368,6 +418,7 @@ internal val contentPadding = PaddingValues(20.dp)
     val history by vm.history.collectAsStateWithLifecycle(); val filter by vm.filter.collectAsStateWithLifecycle(); val limit by vm.limit.collectAsStateWithLifecycle()
     val search by vm.search.collectAsStateWithLifecycle(); val favorites by vm.favorites.collectAsStateWithLifecycle()
     LazyColumn(contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.testTag("history-list")) {
+        item { Heading("Сохранённые расклады") }
         item { OutlinedTextField(search, vm::searchHistory, label = { Text("Поиск по вопросу, теме и заметкам") }, modifier = Modifier.fillMaxWidth().testTag("history-search"), singleLine = true) }
         item { FilterChip(selected = favorites, onClick = { vm.favoritesOnly(!favorites) }, label = { Text("Только избранное") }) }
         item { Column { Text("Показать расклады"); (listOf(null to "Все") + Spread.entries.map { it.id to it.title }).forEach { (id, name) -> FilterChip(selected = filter == id, onClick = { vm.filter.value = id; vm.limit.value = 50 }, label = { Text(name) }) } } }
@@ -392,13 +443,35 @@ internal val contentPadding = PaddingValues(20.dp)
 }
 
 @Composable private fun Deck(cards: List<Card>, onCard: (String) -> Unit) {
-    LazyColumn(contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { Text("22 старших аркана · 44 значения. Откройте карту, чтобы сравнить прямое и перевёрнутое положения.", color = MaterialTheme.colorScheme.secondary) }
+    val fontScale = LocalDensity.current.fontScale
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 128.dp * fontScale.coerceAtLeast(1f)),
+        contentPadding = contentPadding,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Text("22 старших аркана. Откройте карту, чтобы сравнить её положения.", color = MaterialTheme.colorScheme.secondary)
+        }
         items(cards, key = { it.cardId }) { card ->
-            Card(onClick = { onCard(card.cardId) }, modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AsyncImage("file:///android_asset/thumbs/${card.cardId}.webp", null, modifier = Modifier.width(76.dp).aspectRatio(card.aspectRatio), contentScale = ContentScale.Fit)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) { Heading(card.nameRu); Text(card.meaning, style = MaterialTheme.typography.bodySmall) }
+            OutlinedCard(
+                onClick = { onCard(card.cardId) },
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AsyncImage(
+                        model = "file:///android_asset/thumbs/${card.cardId}.webp",
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxWidth().height(152.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                    Text(card.nameRu, style = MaterialTheme.typography.titleSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             }
         }

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ГороТаро — три концепта</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eeecea;color:#282426;font:16px system-ui,sans-serif}main{max-width:1400px;margin:auto;padding:32px clamp(14px,4vw,56px)}h1{font-size:clamp(32px,6vw,60px);margin:0}header p{margin:8px 0 28px}section{margin:0 0 30px;padding:clamp(12px,2vw,26px);border-radius:24px;background:#fff}section h2{margin:0}section>p{margin:6px 0 18px}.screens{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.phone{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:24px;padding:15px;min-height:490px;display:flex;flex-direction:column;gap:10px;overflow-wrap:anywhere}.phone h3,.phone h4,.phone p{margin:0}.phone h3{font-size:23px}.phone h4{font-size:16px}.phone p,.phone li,.controls{font-size:13px;line-height:1.45}.panel,.search{background:var(--surface);border:1px solid var(--line);border-radius:13px;padding:10px}.panel>*+*{margin-top:6px!important}.action{display:block;background:var(--accent);color:var(--on);padding:9px;border-radius:9px;font-weight:700;font-size:13px}.secondary{color:var(--ink);background:transparent;border:1px solid var(--line)}.nav{margin-top:auto;padding-top:10px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:4px;font-size:11px}.nav strong{color:var(--ink);text-decoration:underline;text-underline-offset:4px}.card{display:block;width:auto;height:126px;max-width:100%;object-fit:contain;margin:auto;border-radius:6px}.deck{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.deck figure{margin:0;text-align:center;font-size:11px}.deck img{width:100%;height:105px;object-fit:contain;display:block;margin-bottom:3px}.journal{--bg:#f8f1e7;--ink:#35243c;--surface:#fffaf3;--line:#ded0df;--accent:#553a60;--on:#fff}.journal h3,.journal h4{font-family:Georgia,serif}.night{--bg:#211a2d;--ink:#f6e9d1;--surface:#30253a;--line:#6e5c52;--accent:#e1bc7e;--on:#251c2b}.night .phone h3{font-family:Georgia,serif}.night .card{height:172px}.night .home .card{height:100px}.clear{--bg:#f0f6f3;--ink:#183633;--surface:#fff;--line:#c6d9d1;--accent:#1d6157;--on:#fff}.clear .phone{border-radius:15px}.clear .next{border-left:4px solid #ab593b}.controls{font-weight:600}.muted{opacity:.8}@media(max-width:970px){.screens{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:490px){.screens{grid-template-columns:1fr}}
+</style>
+<main>
+<header><h1>ГороТаро</h1><p>Три концепта · четыре основных экрана в каждом</p></header>
+<div id="boards"></div>
+</main>
+<script>
+const asset = '../app/src/main/assets/thumbs/';
+const cards = [['17','Звезда'],['19','Солнце'],['09','Отшельник'],['01','Маг']];
+const image = ([id,name],css='') => `<img class="${css}" src="${asset}major_${id}.webp" alt="${name}">`;
+const action = (label,secondary=false) => `<span class="action ${secondary?'secondary':''}">${label}</span>`;
+const panel = (title,content,css='') => `<div class="panel ${css}"><h4>${title}</h4>${content}</div>`;
+const nav = active => `<div class="nav">${['Главная','История','Колода'].map(tab=>tab===active?`<strong>${tab}</strong>`:`<span>${tab}</span>`).join('')}</div>`;
+const phone = (title,content,tab='',css='') => `<article class="phone ${css}"><h3>${title}</h3>${content}${tab?nav(tab):''}</article>`;
+const start = panel('Разобрать ситуацию','<p>Что происходит, что мешает и на что опереться.</p>'+action('Новая ситуация'));
+const compare = panel('Два варианта','<p>Сравните условия двух решений.</p>'+action('Сравнить варианты',true));
+const last = panel('Последняя запись','<p>Разговор о новой роли · 28 ноября</p>'+action('Открыть запись',true));
+const practice = '<div class="search controls">Моя практика　＋</div>';
+const star = image(cards[0],'card');
+const summary = panel('Итог расклада','<p>У вас есть цель. Выберите шаг, который можно проверить на этой неделе.</p>');
+const next = panel('Полезный шаг','<p>Запишите один вопрос, который стоит обсудить.</p>','next');
+const note = '<div class="search">Личная заметка</div>';
+const search = '<div class="search">Поиск по записям</div>';
+const history = panel('28 ноября','<p>Разговор о новой роли</p><p class="muted">Ситуация · 3 карты</p>')+panel('24 ноября','<p>Два варианта на выходные</p><p class="muted">Сравнение · 3 карты</p>');
+const deck = '<div class="deck">'+cards.map(card=>`<figure>${image(card)}<figcaption>${card[1]}</figcaption></figure>`).join('')+'</div>';
+const variants = [
+  {css:'journal', title:'1. Тихий дневник', detail:'Тёплая бумажная палитра, сливовые акценты и заголовки с засечками. Сохранённая запись занимает заметное место.', home:start+last+compare+practice, reading:'<p class="muted">Три позиции раскрыты</p>'+summary+next+note+star, history:search+history, deck:'<p>22 старших аркана</p>'+deck},
+  {css:'night', title:'2. Вечерний расклад', detail:'Глубокий баклажановый фон, золотистые акценты и крупные карты. Иллюстрация задаёт композицию экрана.', home:star+start+compare+practice, reading:star+'<p>Звезда · прямая</p>'+summary+next+note, history:'<p>Сохранённые расклады</p>'+search+history, deck:deck+'<p>22 старших аркана</p>'},
+  {css:'clear', title:'3. Ясный выбор', detail:'Холодный светлый фон, зелёные действия и терракотовый акцент на следующем шаге. Сценарии видны сразу.', home:start+compare+last+practice, reading:'<div class="search controls">1 Ситуация · 2 Препятствие · 3 Опора</div>'+summary+next+note+star, history:search+'<div class="controls">Все · Ситуации · Избранное</div>'+history, deck:'<div class="search">Поиск по названию карты</div>'+deck}
+];
+document.querySelector('#boards').innerHTML=variants.map(v=>`<section class="${v.css}"><h2>${v.title}</h2><p>${v.detail}</p><div class="screens">${phone('Главная',v.home,'Главная','home')}${phone('Расклад',v.reading)}${phone('История',v.history,'История')}${phone('Колода',v.deck,'Колода')}</div></section>`).join('');
+</script>
+</html>
