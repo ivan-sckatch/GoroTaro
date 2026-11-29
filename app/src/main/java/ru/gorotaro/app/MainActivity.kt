@@ -33,6 +33,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.drawable.toDrawable
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
@@ -132,7 +134,8 @@ private fun date(r: Reading): String {
     val isDark = settings.theme == "dark" || (settings.theme == "system" && isSystemInDarkTheme())
     SideEffect {
         (context as? ComponentActivity)?.let { activity ->
-            activity.window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(if (isDark) 0xFF17131D.toInt() else 0xFFF7F2EB.toInt()))
+            val backgroundColor = if (isDark) 0xFF17131D.toInt() else 0xFFF7F2EB.toInt()
+            activity.window.setBackgroundDrawable(backgroundColor.toDrawable())
             val bars = if (isDark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
             activity.enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         }
@@ -196,7 +199,7 @@ private fun date(r: Reading): String {
                     if (card.meaning(orientation).isBlank()) Text("В старом сохранённом раскладе нет этого толкования. Откройте карту в разделе «Колода».")
                     else { Text(card.meaning(orientation)); Text(card.action(orientation)); Text(card.reflection(orientation)) }
                     card.sources.forEach { url ->
-                        TextButton(onClick = { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }) { Text("Источник значений · Labyrinthos") }
+                        TextButton(onClick = { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, url.toUri())) }) { Text("Источник значений · Labyrinthos") }
                     }
                 }
             }, confirmButton = { TextButton(onClick = { detailId = null }) { Text("Закрыть") } })
