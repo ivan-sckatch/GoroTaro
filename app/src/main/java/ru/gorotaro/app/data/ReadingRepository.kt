@@ -6,8 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.*
-import ru.gorotaro.app.BuildConfig
+import kotlinx.serialization.json.Json
 import ru.gorotaro.domain.*
 import java.util.UUID
 
@@ -34,12 +33,7 @@ class ReadingRepository(val db: GoroDatabase, val engine: DrawEngine, private va
                 dao.saveCards(cards.map { CardEntity(it.cardId, json.encodeToString(it)) })
                 dao.saveMeta(MetaEntity("bundledCardsVersion", "major22-narratives-3"))
             }
-            if (BuildConfig.DEBUG && dao.meta("demoInstalled") == null) {
-                val root = json.parseToJsonElement(context.assets.open("sample_content.json").bufferedReader().use { it.readText() }).jsonObject
-                val records = json.decodeFromJsonElement<List<ExactRecord>>(root.getValue("records"))
-                dao.saveExact(records.map { ExactEntity(it.comboKey, "demo-1", json.encodeToString(it)) })
-                dao.saveMeta(MetaEntity("demoInstalled", "true"))
-            }
+            installSampleContent(context)
             dao.cards().map { json.decodeFromString<Card>(it.snapshot) }
         }
     }
@@ -62,16 +56,12 @@ class ReadingRepository(val db: GoroDatabase, val engine: DrawEngine, private va
                 val latest = dao.latest(spread.id)
                 if (latest != null && GeneralCooldown.active(latest.createdAt, engine.clock.millis())) return@withTransaction decode(latest)
             }
-            require(mode in listOf("EXACT", "COMPOSED")) { "Неизвестный режим толкования" }
-            val active = dao.meta("activeVersion")?.value
-            if (mode == "EXACT") require(active != null && dao.meta("activeOrientationMode")?.value == "on") { "Для нового расклада установите набор толкований с обоими положениями карт в настройках." }
+            val version = interpretationVersion(mode)
             val deck = dao.cards().map { json.decodeFromString<Card>(it.snapshot) }
             val cards = engine.draw(deck, spread.positions.size)
             val orientations = engine.drawOrientations(cards.size)
             val key = comboKey(spread, cards, orientations, "on")
-            val version = if (mode == "COMPOSED") "composed-local-5" else requireNotNull(active)
-            val exact = if (mode == "EXACT") dao.exact(key, version)?.let { json.decodeFromString<ExactRecord>(it.snapshot) } else null
-            if (mode == "EXACT" && exact == null) error("Толкование этой комбинации пока недоступно в установленном пакете")
+            val exact = exactInterpretation(mode, key, version)
             val ids = exact?.variants?.map { it.id } ?: listOf("c1", "c2", "c3")
             val previous = dao.bag(key, version)?.let { json.decodeFromString<Bag>(it.state) } ?: Bag()
             val (variant, bag) = engine.nextVariant(ids, previous)
@@ -106,7 +96,7 @@ class ReadingRepository(val db: GoroDatabase, val engine: DrawEngine, private va
             if (old.periodKey != null || old.spreadId == Spread.GENERAL.id) dao.updateReading(entity(decode(old).copy(note = "", happened = "", useful = "", favorite = false)).copy(hidden = true)) else dao.deleteReading(id)
         }
     }
-    suspend fun reset() = withContext(Dispatchers.IO) { db.withTransaction { dao.clearReadings(); dao.clearBags() } }
+
 
     suspend fun backup(): ByteArray = withContext(Dispatchers.IO) {
         db.withTransaction {
@@ -132,49 +122,5 @@ class ReadingRepository(val db: GoroDatabase, val engine: DrawEngine, private va
         }
     }
 
-    suspend fun debugReport(): String = withContext(Dispatchers.IO) {
-        check(BuildConfig.DEBUG) { "Отладка доступна только в debug-сборке" }
-        db.withTransaction {
-            val active = dao.meta("activeVersion")?.value
-            val latest = dao.latest(Spread.GENERAL.id)
-            val now = engine.clock.millis()
-            val zone = engine.zones.zone()
-            buildString {
-                appendLine("ГороТаро ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · debug")
-                appendLine("Android ${android.os.Build.VERSION.RELEASE} · API ${android.os.Build.VERSION.SDK_INT}")
-                appendLine("Время: ${java.time.Instant.ofEpochMilli(now).atZone(zone)}")
-                appendLine("Часовой пояс: ${zone.id}")
-                appendLine("Период дня: ${engine.period(Spread.DAY)}")
-                appendLine("Период недели: ${engine.period(Spread.WEEK)}")
-                appendLine("Карты: ${dao.cards().size}")
-                appendLine("EXACT-пакет: ${active ?: "не установлен"}")
-                appendLine("Положения EXACT: ${dao.meta("activeOrientationMode")?.value ?: "—"}")
-                appendLine("Комбинации в активном EXACT: ${active?.let { dao.exactCount(it) } ?: 0}")
-                appendLine("Расклады в истории: ${dao.visibleReadingCount()}")
-                appendLine("Скрытые снимки: ${dao.hiddenReadingCount()}")
-                appendLine("Мешки вариантов: ${dao.bagCount()}")
-                appendLine("Общий расклад: ${if (latest != null && GeneralCooldown.active(latest.createdAt, now)) "пауза до ${java.time.Instant.ofEpochMilli(GeneralCooldown.availableAt(latest.createdAt)).atZone(zone)}" else "доступен"}")
-            }
-        }
-    }
 
-    // Read-only preview: does not draw randomly, advance bags or unlock saved periods.
-    suspend fun debugPreview(spread: Spread, cardIds: List<String>, orientations: List<Orientation>, variant: String): Reading = withContext(Dispatchers.IO) {
-        check(BuildConfig.DEBUG) { "Отладка доступна только в debug-сборке" }
-        require(cardIds.size == spread.positions.size && orientations.size == cardIds.size)
-        require(cardIds.distinct().size == cardIds.size) { "Выберите разные карты для каждой позиции" }
-        require(variant in listOf("c1", "c2", "c3"))
-        val deck = dao.cards().map { json.decodeFromString<Card>(it.snapshot) }.associateBy { it.cardId }
-        val selected = cardIds.map { requireNotNull(deck[it]) { "Карта не найдена" } }
-        Reading(
-            id = "debug-preview", requestId = null, periodKey = null,
-            createdAt = engine.clock.millis(), zoneId = engine.zones.zone().id,
-            spreadId = spread.id, cards = selected, comboKey = comboKey(spread, selected, orientations, "on"),
-            variantId = variant, contentVersion = "composed-local-5", engineVersion = "5", mode = "COMPOSED",
-            optionA = if (spread == Spread.DECISION) "Сделать" else "",
-            optionB = if (spread == Spread.DECISION) "Подождать" else "",
-            interpretation = ComposedResolver.resolve(spread, selected, variant, orientations).render("Сделать", "Подождать"),
-            revealed = selected.indices.toSet(), orientations = orientations
-        )
-    }
 }

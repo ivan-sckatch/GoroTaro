@@ -21,9 +21,9 @@ import ru.gorotaro.app.data.Settings
 import ru.gorotaro.domain.*
 
 @Composable internal fun DebugScreen(vm: MainViewModel, settings: Settings, cards: List<Card>, busy: Boolean) {
-    if (!BuildConfig.DEBUG) return
-    val report by vm.debugReport.collectAsStateWithLifecycle()
-    val preview by vm.debugPreview.collectAsStateWithLifecycle()
+    val tools = vm.variantTools
+    val report by tools.debugReport.collectAsStateWithLifecycle()
+    val preview by tools.debugPreview.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var spreadId by rememberSaveable { mutableStateOf(Spread.GENERAL.id) }
     var selectedIds by rememberSaveable { mutableStateOf(listOf("major_00", "major_01", "major_02")) }
@@ -38,7 +38,7 @@ import ru.gorotaro.domain.*
             Heading("Диагностика")
             Text(report.ifBlank { "Загрузка…" }, style = MaterialTheme.typography.bodySmall)
             Text("Отчёт содержит технические сведения и счётчики, без вопросов, заметок и текстов раскладов.", style = MaterialTheme.typography.bodySmall)
-            OutlinedButton(onClick = vm::refreshDebug, enabled = !busy) { Text("Обновить сведения") }
+            OutlinedButton(onClick = tools::refreshDebug, enabled = !busy) { Text("Обновить сведения") }
             OutlinedButton(onClick = {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText("Диагностика ГороТаро", "$report\nРежим новых раскладов: ${settings.mode}"))
@@ -58,18 +58,18 @@ import ru.gorotaro.domain.*
         item { Panel {
             Heading("Предпросмотр комбинации")
             Text("Всегда COMPOSED. Предпросмотр не сохраняется в историю, не расходует варианты и не меняет закреплённые расклады или 14-дневную паузу.")
-            DebugChoice("Тип расклада", spread.title, Spread.entries.map { it.id to it.title }) { spreadId = it; vm.clearDebugPreview() }
-            DebugChoice("Вариант текста", variant, listOf("c1" to "c1", "c2" to "c2", "c3" to "c3")) { variant = it; vm.clearDebugPreview() }
+            DebugChoice("Тип расклада", spread.title, Spread.entries.map { it.id to it.title }) { spreadId = it; tools.clearDebugPreview() }
+            DebugChoice("Вариант текста", variant, listOf("c1" to "c1", "c2" to "c2", "c3" to "c3")) { variant = it; tools.clearDebugPreview() }
         } }
         items(spread.positions.size, key = { "selection-$spreadId-$it" }) { index ->
             Panel {
                 Heading(spread.labels[index])
                 DebugChoice("Карта", cards.find { it.cardId == selectedIds[index] }?.nameRu ?: "Выберите карту", cards.map { it.cardId to it.nameRu }) { id ->
-                    selectedIds = selectedIds.toMutableList().also { it[index] = id }; vm.clearDebugPreview()
+                    selectedIds = selectedIds.toMutableList().also { it[index] = id }; tools.clearDebugPreview()
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Перевёрнутое положение", Modifier.weight(1f))
-                    Switch(reversed[index], { value -> reversed = reversed.toMutableList().also { it[index] = value }; vm.clearDebugPreview() })
+                    Switch(reversed[index], { value -> reversed = reversed.toMutableList().also { it[index] = value }; tools.clearDebugPreview() })
                 }
             }
         }
@@ -77,7 +77,7 @@ import ru.gorotaro.domain.*
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!valid && cards.isNotEmpty()) Text("Выберите разные карты для каждой позиции.")
                 PrimaryButton("Показать предпросмотр", valid && !busy) {
-                    vm.previewDebug(spread, ids, reversed.take(ids.size).map { if (it) Orientation.REVERSED else Orientation.UP }, variant)
+                    tools.previewDebug(spread, ids, reversed.take(ids.size).map { if (it) Orientation.REVERSED else Orientation.UP }, variant)
                 }
             }
         }

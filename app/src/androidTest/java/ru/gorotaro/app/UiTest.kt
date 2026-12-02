@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.first
 import org.junit.*
 import org.junit.runner.RunWith
 import androidx.test.platform.app.InstrumentationRegistry
+import ru.gorotaro.app.data.reset
 import java.io.File
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -45,7 +46,7 @@ class UiTest {
         compose.onNodeWithTag("debug-list").performScrollToNode(hasText("Показать предпросмотр"))
         compose.onNodeWithText("Показать предпросмотр").performClick()
         val vm = ViewModelProvider(compose.activity)[MainViewModel::class.java]
-        compose.waitUntil(15_000) { vm.debugPreview.value != null }
+        compose.waitUntil(15_000) { vm.variantTools.debugPreview.value != null }
         compose.onNodeWithTag("debug-list").performScrollToNode(hasText("Итог расклада"))
         compose.onNodeWithText("Итог расклада").assertExists()
         val repo = (compose.activity.application as GoroApplication).repository

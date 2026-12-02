@@ -96,22 +96,10 @@ private fun date(r: Reading): String {
     val snack = remember { SnackbarHostState() }
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteId by rememberSaveable { mutableStateOf<String?>(null) }
-    var reset by rememberSaveable { mutableStateOf(false) }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         val text = reading?.exportText()
         if (uri != null && text != null) scope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try { context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }; vm.message.value = "Файл сохранён" } catch (e: Exception) { vm.error.value = "Не удалось сохранить файл" }
-        }
-    }
-    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            try {
-                val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
-                    val out = java.io.ByteArrayOutputStream(); val buffer = ByteArray(8192)
-                    while (true) { val n = input.read(buffer); if (n < 0) break; require(out.size() + n <= 64 * 1024 * 1024) { "Пакет больше 64 МБ" }; out.write(buffer, 0, n) }; out.toByteArray()
-                } ?: error("Не удалось открыть пакет")
-                vm.importPackage(bytes)
-            } catch (e: Exception) { vm.error.value = e.message ?: "Ошибка чтения пакета" }
         }
     }
     val backupExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -151,7 +139,7 @@ private fun date(r: Reading): String {
     LaunchedEffect(message) { message?.let { snack.showSnackbar(it); vm.message.value = null } }
     LaunchedEffect(route) { while (route == "home") { vm.refresh(); delay(60_000) } }
     BackHandler(enabled = detailId != null || route !in listOf("home", "history", "deck")) {
-        if (detailId != null) detailId = null else vm.navigate(if (route == "debug") "settings" else "home")
+        if (detailId != null) detailId = null else vm.navigate(vm.variantTools.backRoute(route))
     }
     val isDark = settings.theme == "dark" || (settings.theme == "system" && isSystemInDarkTheme())
     SideEffect {
@@ -165,8 +153,8 @@ private fun date(r: Reading): String {
     }
     MaterialTheme(colorScheme = if (isDark) dark else light, typography = Typography(bodyLarge = androidx.compose.ui.text.TextStyle(fontSize = 16.sp, lineHeight = 24.sp), titleLarge = androidx.compose.ui.text.TextStyle(fontSize = 26.sp), titleMedium = androidx.compose.ui.text.TextStyle(fontSize = 20.sp), bodySmall = androidx.compose.ui.text.TextStyle(fontSize = 14.sp))) {
         Scaffold(
-            topBar = { TopAppBar(title = { Text(if (route == "reading") reading?.let { Spread.fromId(it.spreadId).title } ?: "Расклад" else when (route) { "history" -> "История"; "deck" -> "Колода"; "settings" -> "Настройки"; "debug" -> "Отладочное меню"; "decision" -> "Сравнить варианты"; "situation" -> "Разобрать ситуацию"; else -> "ГороТаро" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { if (route !in listOf("home", "history", "deck")) IconButton(onClick = { vm.navigate(if (route == "debug") "settings" else "home") }, modifier = Modifier.semantics { contentDescription = "Назад" }) { Text("‹", fontSize = 32.sp, modifier = Modifier.clearAndSetSemantics { }) } },
+            topBar = { TopAppBar(title = { Text(if (route == "reading") reading?.let { Spread.fromId(it.spreadId).title } ?: "Расклад" else vm.variantTools.routeTitle(route) ?: when (route) { "history" -> "История"; "deck" -> "Колода"; "settings" -> "Настройки"; "decision" -> "Сравнить варианты"; "situation" -> "Разобрать ситуацию"; else -> "ГороТаро" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { if (route !in listOf("home", "history", "deck")) IconButton(onClick = { vm.navigate(vm.variantTools.backRoute(route)) }, modifier = Modifier.semantics { contentDescription = "Назад" }) { Text("‹", fontSize = 32.sp, modifier = Modifier.clearAndSetSemantics { }) } },
                 actions = { if (route != "settings") IconButton(onClick = { vm.navigate("settings") }, modifier = Modifier.semantics { contentDescription = "Настройки" }) { Text("⚙", fontSize = 24.sp, modifier = Modifier.clearAndSetSemantics { }) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)) },
             bottomBar = {
@@ -192,9 +180,9 @@ private fun date(r: Reading): String {
                         "reading" -> reading?.let { r -> ReadingScreen(r, settings, vm, onCard = { detailId = it }, onDelete = { deleteId = r.id }, onExport = { scope.launch { vm.flushNotes(); export.launch("ГороТаро-${r.id.take(8)}.txt") } }) }
                         "history" -> History(vm, onDelete = { deleteId = it })
                         "deck" -> Deck(cards) { detailId = it }
-                        "settings" -> SettingsScreen(settings, vm, busy, { reset = true }, { importer.launch(arrayOf("application/zip", "application/octet-stream")) },
+                        "settings" -> SettingsScreen(settings, vm, busy,
                             { backupExport.launch("ГороТаро-история-${LocalDate.now()}.json") }, { backupImport.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) })
-                        "debug" -> if (BuildConfig.DEBUG) DebugScreen(vm, settings, cards, busy)
+                        else -> vm.variantTools.Screen(route, settings, cards, busy)
                     }
                     if (cards.isEmpty() && route == "home") CircularProgressIndicator(Modifier.align(Alignment.Center))
                 }
@@ -230,7 +218,6 @@ private fun date(r: Reading): String {
             }, confirmButton = { TextButton(onClick = { detailId = null }) { Text("Закрыть") } })
         } }
         deleteId?.let { id -> AlertDialog(onDismissRequest = { deleteId = null }, title = { Text("Удалить из истории?") }, text = { Text("Расклад исчезнет из истории вместе с заметками. Закреплённые результаты дня и недели и ранее установленные паузы сохраняются.") }, confirmButton = { TextButton(onClick = { vm.delete(id); deleteId = null }) { Text("Удалить") } }, dismissButton = { TextButton(onClick = { deleteId = null }) { Text("Отмена") } }) }
-        if (reset) AlertDialog(onDismissRequest = { reset = false }, title = { Text("Сбросить все личные данные?") }, text = { Text("История, заметки, настройки и закреплённые расклады будут удалены. Действие необратимо.") }, confirmButton = { TextButton(onClick = { vm.reset(); reset = false }) { Text("Сбросить") } }, dismissButton = { TextButton(onClick = { reset = false }) { Text("Отмена") } })
         if (pendingRestore != null) AlertDialog(onDismissRequest = vm::cancelRestore, title = { Text("Восстановить историю?") },
             text = { Text("В копии $restoreCount раскладов, включая скрытые снимки. Будут добавлены отсутствующие записи. Существующие расклады и заметки останутся прежними; совпадения по дню, неделе или запросу будут пропущены. Закреплённые результаты и пауза общего расклада сохраняются.") },
             confirmButton = { TextButton(onClick = vm::restoreBackup, enabled = !busy) { Text("Восстановить") } },
@@ -488,19 +475,17 @@ internal val contentPadding = PaddingValues(20.dp)
     }
 }
 
-@Composable private fun SettingsScreen(s: Settings, vm: MainViewModel, busy: Boolean, reset: () -> Unit, import: () -> Unit, backup: () -> Unit, restore: () -> Unit) {
+@Composable private fun SettingsScreen(s: Settings, vm: MainViewModel, busy: Boolean, backup: () -> Unit, restore: () -> Unit) {
+    val controls = vm.variantTools.settingsControls(busy)
     LazyColumn(contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(20.dp), modifier = Modifier.testTag("settings-list")) {
         item { Panel { Heading("Оформление"); listOf("system" to "Как в системе", "light" to "Светлая тема", "dark" to "Тёмная тема").forEach { (id, title) -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { vm.setSettings(s.copy(theme = id)) }) { RadioButton(s.theme == id, { vm.setSettings(s.copy(theme = id)) }); Text(title, Modifier.weight(1f)) } } } }
         item { Panel { Row(verticalAlignment = Alignment.CenterVertically) { Text("Снизить анимацию", Modifier.weight(1f)); Switch(s.reduceMotion, { vm.setSettings(s.copy(reduceMotion = it)) }) }; Row(verticalAlignment = Alignment.CenterVertically) { Text("Тактильный отклик", Modifier.weight(1f)); Switch(s.haptics, { vm.setSettings(s.copy(haptics = it)) }) } } }
         item { Panel {
             Heading("Толкования")
             Text("Во всех новых раскладах каждая карта с равной вероятностью выпадает прямо или перевёрнуто. Положение сохраняется вместе с толкованием.")
-            if (BuildConfig.DEBUG) {
-                Text("Прототип позволяет использовать составные тексты и подготовленные толкования. Тестовые параметры доступны в отладочном меню.")
-            } else Text("Встроенные толкования работают без интернета и дополнительных загрузок.")
-            if (BuildConfig.DEBUG) PrimaryButton("Установить набор толкований", !busy, import)
+            controls.interpretations()
         } }
-        if (BuildConfig.DEBUG) item { OutlinedButton(onClick = { vm.navigate("debug") }, modifier = Modifier.fillMaxWidth().testTag("debug-menu-entry")) { Text("Отладочное меню") } }
+        with(vm.variantTools) { variantSettingsItems() }
         item { Panel {
             Heading("Резервная копия истории")
             Text("Сохраните расклады, заметки и избранное в файл, чтобы восстановить их на этом или другом устройстве. Включены закреплённые результаты и пауза общего расклада. Настройки и наборы толкований не входят в копию.")
@@ -508,7 +493,7 @@ internal val contentPadding = PaddingValues(20.dp)
             PrimaryButton("Сохранить резервную копию", !busy, backup)
             OutlinedButton(onClick = restore, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Восстановить из файла") }
         } }
-        item { Panel { Heading("Приватность"); Text("Вопросы, расклады и заметки хранятся на устройстве. Приложение работает без сети и не отправляет ваши тексты наружу. Автоматическое резервное копирование отключено."); OutlinedButton(onClick = reset) { Text("Сбросить личные данные") } } }
-        item { Text("ГороТаро ${BuildConfig.VERSION_NAME} · ${if (BuildConfig.DEBUG) "отладочная версия" else "значения карт"}", style = MaterialTheme.typography.bodySmall) }
+        item { Panel { Heading("Приватность"); Text("Вопросы, расклады и заметки хранятся на устройстве. Приложение работает без сети и не отправляет ваши тексты наружу. Автоматическое резервное копирование отключено."); controls.privacy() } }
+        item { Text("ГороТаро ${BuildConfig.VERSION_NAME} · ${vm.variantTools.versionLabel}", style = MaterialTheme.typography.bodySmall) }
     }
 }

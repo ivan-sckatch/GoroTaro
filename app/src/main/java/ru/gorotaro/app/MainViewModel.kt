@@ -15,17 +15,18 @@ import java.util.UUID
 import android.app.Application
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-class MainViewModel(application: Application, private val saved: SavedStateHandle) : AndroidViewModel(application) {
+class MainViewModel(application: Application, internal val saved: SavedStateHandle) : AndroidViewModel(application) {
     private val app = application as GoroApplication
     val repo = app.repository
-    private val settingsStore = app.settings
+    internal val settingsStore = app.settings
     val settings = settingsStore.flow.stateIn(viewModelScope, SharingStarted.Eagerly, Settings())
     val route = saved.getStateFlow("route", "home")
     val question = saved.getStateFlow("question", "")
     val topic = saved.getStateFlow("topic", "general")
     val noteStatus = MutableStateFlow("")
-    private var noteJob: Job? = null
-    private val noteMutex = Mutex()
+    internal var noteJob: Job? = null
+        private set
+    internal val noteMutex = Mutex()
     val optionA = saved.getStateFlow("a", "Сделать")
     val optionB = saved.getStateFlow("b", "Подождать")
     val cards = MutableStateFlow<List<Card>>(emptyList())
@@ -33,9 +34,6 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
     val busy = MutableStateFlow(false)
     val error = MutableStateFlow<String?>(null)
     val message = MutableStateFlow<String?>(null)
-    val debugReport = MutableStateFlow("")
-    val debugPreview = MutableStateFlow<Reading?>(null)
-    private var debugPreviewGeneration = 0
     val periodic = MutableStateFlow<Map<Spread, Reading>>(emptyMap())
     val filter = MutableStateFlow<String?>(null)
     val limit = MutableStateFlow(50)
@@ -47,43 +45,34 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
     private data class HistoryQuery(val spread: String?, val limit: Int, val query: String, val favorites: Boolean)
     fun searchHistory(value: String) { saved["historySearch"] = value.take(240); limit.value = 50 }
     fun favoritesOnly(value: Boolean) { saved["favoritesOnly"] = value; limit.value = 50 }
+    internal val variantTools = VariantTools(this)
+
     init {
+        val restoredRoute = variantTools.normalizeRoute(route.value)
+        if (restoredRoute != route.value) saved["route"] = restoredRoute
         work {
             cards.value = repo.initialize()
-            if (route.value == "debug" && !BuildConfig.DEBUG) saved["route"] = "home"
             saved.get<String>("readingId")?.let { reading.value = repo.get(it) }
             if (route.value == "reading" && reading.value == null) saved["route"] = "home"
             flushNotes()
             refreshPeriods()
-            if (route.value == "debug") refreshDebug()
+            variantTools.onRouteOpened(route.value)
         }
     }
-    private fun work(action: suspend () -> Unit) = viewModelScope.launch {
+    internal fun work(action: suspend () -> Unit) = viewModelScope.launch {
         try { action() } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; error.value = e.message ?: "Не удалось выполнить действие. Попробуйте ещё раз." }
     }
     suspend fun refreshPeriods() { periodic.value = listOf(Spread.DAY, Spread.WEEK, Spread.GENERAL, Spread.SITUATION).mapNotNull { s -> repo.current(s)?.let { s to it } }.toMap() }
     fun refresh() = work { refreshPeriods() }
-    fun navigate(route: String) {
-        if (route == "debug" && !BuildConfig.DEBUG) return
+    fun navigate(destination: String) {
+        val route = variantTools.normalizeRoute(destination)
         work {
             flushNotes()
             saved["route"] = route
             if (route == "home") refreshPeriods()
-            if (route == "debug") { clearDebugPreview(); refreshDebug() }
+            variantTools.onRouteOpened(route)
         }
     }
-    fun refreshDebug() {
-        if (BuildConfig.DEBUG) work { debugReport.value = repo.debugReport() }
-    }
-    fun previewDebug(spread: Spread, ids: List<String>, orientations: List<Orientation>, variant: String) {
-        if (!BuildConfig.DEBUG) return
-        val generation = ++debugPreviewGeneration
-        work {
-            val result = repo.debugPreview(spread, ids, orientations, variant)
-            if (generation == debugPreviewGeneration) debugPreview.value = result
-        }
-    }
-    fun clearDebugPreview() { debugPreviewGeneration++; debugPreview.value = null }
     fun edit(key: String, value: String) { saved[key] = value }
     fun decision() {
         saved["requestId"] = UUID.randomUUID().toString()
@@ -107,7 +96,7 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
         work {
             try {
                 val request = if (spread == Spread.DECISION || spread == Spread.GENERAL || spread == Spread.SITUATION) saved.get<String>("requestId") ?: UUID.randomUUID().toString().also { saved["requestId"] = it } else null
-                val r = repo.create(spread, if (BuildConfig.DEBUG) settings.value.mode else "COMPOSED", request, question.value, optionA.value, optionB.value, topic.value)
+                val r = repo.create(spread, variantTools.readingMode(), request, question.value, optionA.value, optionB.value, topic.value)
                 show(r)
                 if (spread == Spread.DAY) revealAll()
                 refreshPeriods()
@@ -142,7 +131,7 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
         noteJob = work { delay(600); flushNotes() }
     }
     fun saveDraft() = work { flushNotes() }
-    private fun clearDraft() {
+    internal fun clearDraft() {
         listOf("draftId", "draftNote", "draftHappened", "draftUseful").forEach { saved.remove<String>(it) }
         saved["draftDirty"] = false; noteStatus.value = ""
     }
@@ -195,15 +184,4 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
     }
     fun delete(id: String) = work { flushNotes(); if (saved.get<String>("draftId") == id) clearDraft(); repo.delete(id); navigate("history"); refreshPeriods() }
     fun setSettings(s: Settings) = work { settingsStore.save(s) }
-    fun reset() = work {
-        noteJob?.cancel(); noteMutex.withLock { clearDraft(); repo.reset() }; noteStatus.value = ""; settingsStore.reset(); reading.value = null; cancelRestore(); clearDebugPreview()
-        saved.remove<String>("readingId"); saved.remove<String>("requestId")
-        saved["question"] = ""; saved["topic"] = "general"; saved["a"] = "Сделать"; saved["b"] = "Подождать"
-        searchHistory(""); favoritesOnly(false); filter.value = null; limit.value = 50
-        navigate("home"); refreshPeriods()
-    }
-    fun importPackage(bytes: ByteArray) = work {
-        busy.value = true
-        try { ContentImporter(repo.db, getApplication()).import(bytes); message.value = "Пакет проверен и установлен" } finally { busy.value = false }
-    }
 }
