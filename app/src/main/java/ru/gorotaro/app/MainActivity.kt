@@ -286,6 +286,16 @@ internal val contentPadding = PaddingValues(20.dp)
             Text("Ресурсы двух путей и общая проверка перед выбором.")
             OutlinedButton(onClick = vm::decision, enabled = !busy && cards.isNotEmpty(), modifier = Modifier.fillMaxWidth().testTag("decision3-start")) { Text("Сравнить варианты") }
         } }
+        item { Panel {
+            Heading(Spread.GENERAL.title)
+            Text("Три карты: прошлое, настоящее и возможное будущее.")
+            OutlinedButton(
+                onClick = vm::general,
+                enabled = !busy && cards.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Открыть общий расклад") }
+            Text("Новый расклад доступен через 14 дней. До этого откроется предыдущий.", style = MaterialTheme.typography.bodySmall)
+        } }
         latest.firstOrNull()?.let { r -> item { Panel {
             Heading("Вернуться к последней записи")
             Text(r.question.ifBlank { Spread.fromId(r.spreadId).title })
